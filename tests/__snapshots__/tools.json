@@ -603,12 +603,24 @@
       "readOnlyHint": true,
       "title": "Preview LinkedIn comment"
     },
-    "description": "Validate a comment and return the exact preview plus a confirm_token. Does not post.",
+    "description": "Validate a comment and return the exact preview plus a confirm_token. Does not post.\n\n    reply_to: a comment URN or LinkedIn's \"Copy link to comment\" URL, to reply under that comment.\n    ",
     "inputSchema": {
       "properties": {
         "post_urn": {
           "title": "Post Urn",
           "type": "string"
+        },
+        "reply_to": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reply To"
         },
         "text": {
           "title": "Text",
@@ -645,6 +657,10 @@
           "title": "Preview",
           "type": "string"
         },
+        "reply_to": {
+          "title": "Reply To",
+          "type": "string"
+        },
         "warnings": {
           "items": {
             "type": "string"
@@ -670,7 +686,7 @@
       "openWorldHint": true,
       "title": "Comment on LinkedIn post"
     },
-    "description": "Add a comment (for example a link) to one of the user's posts. Show the text to the user first.",
+    "description": "Add a comment (for example a link) to one of the user's posts, or with reply_to a reply under a\n    comment on it. Show the text to the user first.",
     "inputSchema": {
       "properties": {
         "confirm_token": {
@@ -680,6 +696,18 @@
         "post_urn": {
           "title": "Post Urn",
           "type": "string"
+        },
+        "reply_to": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reply To"
         },
         "text": {
           "title": "Text",

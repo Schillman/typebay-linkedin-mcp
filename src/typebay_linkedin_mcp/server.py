@@ -17,6 +17,7 @@ from .safety import (
     ValidationError,
     comment_token,
     lint_text,
+    parse_comment_ref,
     parse_mentions,
     validate_images,
     validate_link,
@@ -108,6 +109,7 @@ class CommentPreviewResult(TypedDict):
     characters: int
     confirm_token: str
     next: str
+    reply_to: NotRequired[str]
     note: NotRequired[str]
     warnings: NotRequired[list[str]]
 
@@ -339,10 +341,14 @@ def linkedin_publish_post(
 @mcp.tool(
     annotations=ToolAnnotations(title="Preview LinkedIn comment", read_only_hint=True, open_world_hint=False)
 )
-def linkedin_preview_comment(post_urn: str, text: str) -> CommentPreviewResult:
-    """Validate a comment and return the exact preview plus a confirm_token. Does not post."""
+def linkedin_preview_comment(post_urn: str, text: str, reply_to: str | None = None) -> CommentPreviewResult:
+    """Validate a comment and return the exact preview plus a confirm_token. Does not post.
+
+    reply_to: a comment URN or LinkedIn's "Copy link to comment" URL, to reply under that comment.
+    """
     text = validate_text(text)
-    token = comment_token(post_urn, text)
+    parent = parse_comment_ref(reply_to) if reply_to else None
+    token = comment_token(post_urn, text, parent)
     _remember(token)
     out: CommentPreviewResult = {
         "preview": text,
@@ -350,6 +356,8 @@ def linkedin_preview_comment(post_urn: str, text: str) -> CommentPreviewResult:
         "confirm_token": token,
         "next": "Show this to the user. Call linkedin_add_comment only after explicit approval.",
     }
+    if parent:
+        out["reply_to"] = parent
     if not postlog.known(post_urn):
         out["note"] = NOT_LOGGED
     if warnings := lint_text(text):
@@ -362,14 +370,18 @@ def linkedin_preview_comment(post_urn: str, text: str) -> CommentPreviewResult:
         title="Comment on LinkedIn post", destructive_hint=False, idempotent_hint=False, open_world_hint=True
     )
 )
-def linkedin_add_comment(post_urn: str, text: str, confirm_token: str) -> CommentResult:
-    """Add a comment (for example a link) to one of the user's posts. Show the text to the user first."""
+def linkedin_add_comment(
+    post_urn: str, text: str, confirm_token: str, reply_to: str | None = None
+) -> CommentResult:
+    """Add a comment (for example a link) to one of the user's posts, or with reply_to a reply under a
+    comment on it. Show the text to the user first."""
     text = validate_text(text)
-    expected = comment_token(post_urn, text)
+    parent = parse_comment_ref(reply_to) if reply_to else None
+    expected = comment_token(post_urn, text, parent)
     issued = _previews.get(expected)
     if confirm_token != expected or issued is None or time.time() - issued > CONFIRM_TTL_SECONDS:
         raise ValidationError("Comment does not match a recent preview. Call linkedin_preview_comment again.")
-    _client().add_comment(post_urn, text)
+    _client().add_comment(post_urn, text, parent)
     _previews.pop(expected, None)  # one comment per preview
     out = {"commented": True, "url": post_url(post_urn)}
     if not postlog.known(post_urn):

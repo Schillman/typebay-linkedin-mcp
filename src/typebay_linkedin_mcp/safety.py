@@ -254,7 +254,33 @@ def confirm_token(
     return hashlib.sha256(json.dumps(key, sort_keys=True).encode()).hexdigest()[:16]
 
 
-def comment_token(post_urn: str, text: str) -> str:
-    """Binds add_comment to the previewed comment text and target post."""
-    payload = json.dumps({"comment_on": post_urn, "t": text}, sort_keys=True)
-    return hashlib.sha256(payload.encode()).hexdigest()[:16]
+def comment_token(post_urn: str, text: str, reply_to: str | None = None) -> str:
+    """Binds add_comment to the previewed comment text, target post and (for replies) parent comment."""
+    key = {"comment_on": post_urn, "t": text}
+    if reply_to:  # only added when set, so tokens for top-level comments are unchanged
+        key["reply_to"] = reply_to
+    return hashlib.sha256(json.dumps(key, sort_keys=True).encode()).hexdigest()[:16]
+
+
+_COMMENT_URN = re.compile(r"^urn:li:comment:\(urn:li:[A-Za-z]+:\d+,\d+\)$")
+_DASH_COMMENT_URN = re.compile(r"^urn:li:fsd_comment:\((\d+),(urn:li:[A-Za-z]+:\d+)\)$")
+
+
+def parse_comment_ref(ref: str) -> str:
+    """A comment URN, or LinkedIn's "Copy link to comment" URL, to a urn:li:comment:(post,id) URN."""
+    ref = ref.strip()
+    if _COMMENT_URN.match(ref):
+        return ref
+    query = urllib.parse.parse_qs(urllib.parse.urlsplit(ref).query)
+    for key in ("replyUrn", "commentUrn"):  # replyUrn is the linked comment when the link points at a reply
+        for value in query.get(key, []):
+            if _COMMENT_URN.match(value):
+                return value
+    for key in ("dashReplyUrn", "dashCommentUrn"):
+        for value in query.get(key, []):
+            if m := _DASH_COMMENT_URN.match(value):
+                return f"urn:li:comment:({m.group(2)},{m.group(1)})"
+    raise ValidationError(
+        "reply_to must be a comment URN like urn:li:comment:(urn:li:activity:1,2) "
+        "or the URL from LinkedIn's 'Copy link to comment'."
+    )

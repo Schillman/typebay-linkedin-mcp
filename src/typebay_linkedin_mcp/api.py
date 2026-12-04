@@ -189,13 +189,13 @@ class LinkedInClient:
             body["responseContext"] = {"parent": reshare_of}
         return self._request("POST", "/v2/ugcPosts", unknown_outcome=True, json=body).headers["x-restli-id"]
 
-    def add_comment(self, post_urn: str, text: str) -> None:
-        quoted = urllib.parse.quote(post_urn, safe="")
-        self._request(
-            "POST",
-            f"/v2/socialActions/{quoted}/comments",
-            json={"actor": self.author, "message": {"text": text}},
-        )
+    def add_comment(self, post_urn: str, text: str, reply_to: str | None = None) -> None:
+        """Top-level comment on the post, or with reply_to (a comment URN) a nested reply to that comment."""
+        body: dict = {"actor": self.author, "message": {"text": text}}
+        if reply_to:
+            body |= {"object": post_urn, "parentComment": reply_to}
+        quoted = urllib.parse.quote(reply_to or post_urn, safe="")
+        self._request("POST", f"/v2/socialActions/{quoted}/comments", json=body)
 
     def like(self, post_urn: str) -> None:
         quoted = urllib.parse.quote(post_urn, safe="")

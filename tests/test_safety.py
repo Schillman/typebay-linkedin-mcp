@@ -8,6 +8,7 @@ from typebay_linkedin_mcp.safety import (
     comment_token,
     confirm_token,
     lint_text,
+    parse_comment_ref,
     parse_mentions,
     validate_images,
     validate_text,
@@ -129,6 +130,37 @@ def test_comment_token_binds_post_and_text():
     t = comment_token("urn:li:share:1", "hi")
     assert t == comment_token("urn:li:share:1", "hi") and len(t) == 16
     assert t != comment_token("urn:li:share:2", "hi") and t != comment_token("urn:li:share:1", "hi!")
+    # top-level tokens are unchanged by the reply_to parameter (the helper script mirrors this)
+    assert t == comment_token("urn:li:share:1", "hi", None)
+    assert t != comment_token("urn:li:share:1", "hi", "urn:li:comment:(urn:li:activity:1,2)")
+
+
+COMMENT = "urn:li:comment:(urn:li:activity:7518205521187778562,7518210000000000001)"
+COMMENT_LINK = (
+    "https://www.linkedin.com/feed/update/urn:li:activity:7518205521187778562"
+    "?commentUrn=urn%3Ali%3Acomment%3A%28urn%3Ali%3Aactivity%3A7518205521187778562%2C7518210000000000001%29"
+    "&dashCommentUrn=urn%3Ali%3Afsd_comment%3A%287518210000000000001%2C"
+    "urn%3Ali%3Aactivity%3A7518205521187778562%29"
+)
+
+
+def test_parse_comment_ref_accepts_urn_and_copy_link():
+    assert parse_comment_ref(COMMENT) == COMMENT
+    assert parse_comment_ref(f" {COMMENT_LINK} ") == COMMENT
+    # dash form only
+    dash = "https://www.linkedin.com/feed/update/urn:li:activity:1?dashCommentUrn=" + (
+        "urn%3Ali%3Afsd_comment%3A%2899%2Curn%3Ali%3Aactivity%3A1%29"
+    )
+    assert parse_comment_ref(dash) == "urn:li:comment:(urn:li:activity:1,99)"
+    # a link to a reply names the reply, not its parent
+    reply = (
+        COMMENT_LINK + "&replyUrn=urn%3Ali%3Acomment%3A%28urn%3Ali%3Aactivity%3A7518205521187778562%2C5%29"
+    )
+    assert parse_comment_ref(reply) == "urn:li:comment:(urn:li:activity:7518205521187778562,5)"
+    no_comment = "https://www.linkedin.com/feed/update/urn:li:activity:1"
+    for bad in ("", "urn:li:share:5", no_comment, "urn:li:comment:(x,y)"):
+        with pytest.raises(ValidationError, match="reply_to must be"):
+            parse_comment_ref(bad)
 
 
 def test_plain_token_pinned_and_reshare_changes_it():

@@ -30,7 +30,7 @@ Module flow, all under `src/typebay_linkedin_mcp/`:
 
 ## Invariants to preserve
 
-- **Preview then publish gate.** `linkedin_publish_post` recomputes the token from text, image content hashes, the video content hash, alt texts, link fields and visibility, and requires a matching preview under 15 minutes old. Each preview publishes once (popped only after a successful publish). The token proves content equality, not consent: human approval comes from the MCP client's permission prompt, so publish/comment/react/edit/delete must not be auto-allowed. Comments go through `linkedin_preview_comment`, the token binds post URN and text.
+- **Preview then publish gate.** `linkedin_publish_post` recomputes the token from text, image content hashes, the video content hash, alt texts, link fields and visibility, and requires a matching preview under 15 minutes old. Each preview publishes once (popped only after a successful publish). The token proves content equality, not consent: human approval comes from the MCP client's permission prompt, so publish/comment/react/edit/delete must not be auto-allowed. Comments go through `linkedin_preview_comment`, the token binds post URN and text, plus the parent comment URN when `reply_to` is set (`parse_comment_ref` accepts a comment URN or the "Copy link to comment" URL). Comments cannot be read back: `r_member_social` is closed, so the user pastes them.
 - **stdout is protocol only.** Log to stderr. The `status` subcommand is the only thing that prints to stdout, and it is not run under `serve`.
 - **No secrets anywhere.** Credentials are never tool arguments, never logged, never in error messages. `LinkedInError` and `ValidationError` messages must be safe to show the user. Both must subclass the SDK's `ToolError`: the SDK replaces any other exception's text with "Error executing tool X", losing the message (a test covers it).
 - **Never retry a publish.** Retries are only acceptable for idempotent calls. A transport failure on the publish POST is an unknown outcome: pop the preview, log it, never retry.
@@ -42,3 +42,11 @@ Module flow, all under `src/typebay_linkedin_mcp/`:
 - `LINKEDIN_MCP_READ_ONLY=1` must keep write tools unregistered (see `_write_tool` in `server.py`), leaving four tools. `linkedin_delete_post` and `linkedin_edit_post` refuse without `confirm=true`.
 - Scopes stay `openid profile w_member_social`. Visibility is only `PUBLIC` or `CONNECTIONS`.
 - Tokens last about 60 days with no programmatic refresh; expiry is handled by telling the user to re-run `login`.
+
+## Posting workflow (owner's own posts)
+
+Drafts, research and the full posting guide live in `~/Files/Misc/linkedin-posts/`; read its `AGENTS.md` before drafting or publishing. The two rules that bind this repo's tools:
+
+- **Every preview ships with both files.** The draft `<slug>.md` (frontmatter `image`, `alt`, `visibility`, then the body) is the source of truth. Run `python3 ~/Files/Misc/linkedin-posts/tools/linkedin_post.py render <slug>.md` to write `<slug>.html` and print the expected `confirm_token`, preview with the file's content, confirm the returned token matches, and give the user both paths.
+- **Before publishing an approved preview**, re-read the `.md` and run `linkedin_post.py verify <slug>.md <confirm_token>`. Exit 1 means the file changed: show the diff, re-preview, get a fresh approval. Never publish a version the user has not seen.
+- The script's token mirrors `safety.confirm_token`. If that function changes, update `token()` in the script, or verify will drift.

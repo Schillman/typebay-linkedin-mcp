@@ -32,6 +32,10 @@ Verified by the live test (also 2026-10-10):
 - Mentions: UGC `shareCommentary.attributes` with `MemberAttributedEntity` and `CompanyAttributedEntity` (person and organization): 201. LinkedIn renders a mention only when the display name matches the entity's name (member: any of their names; organization: full name). Offsets are code points, LinkedIn may count UTF-16 units after emoji.
 - Comment preview token gate: `linkedin_add_comment` refused without the token, 201 with it.
 
+Reading social actions is closed to this app: `GET /v2/socialActions/{urn}` (summary), `/comments` and `/likes`, and the `/rest` equivalents, all return 403 "Not enough permissions" with `w_member_social` (live probe 2026-10-20). The read scope `r_member_social` is "closed, not accepting access requests" per LinkedIn's Community Management FAQ, so comments cannot be fetched; the user pastes them.
+
+UNVERIFIED (2026-10-20): replies via `reply_to`. Built as `POST /v2/socialActions/{parentCommentUrn}/comments` with `{"actor", "object": post_urn, "parentComment": parentCommentUrn, "message"}` per the Social Actions docs ("Create a Comment on a Comment"), with the comment URN percent-encoded in the path. Not yet exercised against LinkedIn; the first approved reply on a real post is the live test. Record the status code here.
+
 Reshare (`reshare_of`): the UGC `responseContext.parent` body returned 201 on a PUBLIC parent. Resharing a CONNECTIONS only post returns 403 from LinkedIn (live test 2026-10-10).
 
 Not available to self-serve apps:
@@ -65,8 +69,8 @@ Scopes: `openid profile w_member_social`. Nothing else.
 | `linkedin_status` | read only | auth state, member name, days until token expiry |
 | `linkedin_preview_post` | read only | validates text (3000 chars), images, video, link, `reshare_of` and `@[Name](urn)` mentions, returns exact preview plus a confirm token (hash of content) |
 | `linkedin_publish_post` | open world, not idempotent | publishes (images, video, link or reshare) only if the confirm token matches the preview; returns post URN and URL |
-| `linkedin_preview_comment` | read only | validates a comment, returns a confirm token bound to post URN and text |
-| `linkedin_add_comment` | open world | comment (for a link, keeping it out of the post body), needs the comment token |
+| `linkedin_preview_comment` | read only | validates a comment, returns a confirm token bound to post URN, text and (replies) parent comment URN |
+| `linkedin_add_comment` | open world | comment (for a link, keeping it out of the post body) or, with `reply_to`, a nested reply; needs the comment token |
 | `linkedin_react_to_post` | open world, idempotent | like (LIKE only) or removal, `/v2/socialActions/{urn}/likes` |
 | `linkedin_edit_post` | destructive | replaces post text, needs confirm, `/rest/posts` PARTIAL_UPDATE |
 | `linkedin_list_my_posts` | read only | lists posts this server published, from the local log |

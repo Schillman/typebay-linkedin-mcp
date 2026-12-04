@@ -1,6 +1,7 @@
 import json
 import struct
 import time
+import urllib.parse
 
 import httpx
 import pytest
@@ -495,6 +496,37 @@ def test_comment_needs_preview_and_token_is_single_use(logged_in):
     with pytest.raises(ValidationError):  # replay
         server.linkedin_add_comment("urn:li:share:5", "hi", p["confirm_token"])
     assert route.call_count == 1
+
+
+PARENT = "urn:li:comment:(urn:li:activity:5,77)"
+QUOTED_PARENT = urllib.parse.quote(PARENT, safe="")
+PARENT_LINK = f"https://www.linkedin.com/feed/update/urn:li:activity:5?commentUrn={QUOTED_PARENT}"
+REPLY_ROUTE = f"https://api.linkedin.com/v2/socialActions/{QUOTED_PARENT}/comments"
+
+
+@respx.mock
+def test_reply_to_comment_posts_nested_and_token_binds_parent(logged_in):
+    top = respx.post(SOCIAL).respond(201, json={})
+    nested = respx.post(REPLY_ROUTE).respond(201, json={})
+    p = server.linkedin_preview_comment("urn:li:share:5", "thanks", reply_to=PARENT_LINK)
+    assert p["reply_to"] == PARENT
+    assert p["confirm_token"] != server.linkedin_preview_comment("urn:li:share:5", "thanks")["confirm_token"]
+    with pytest.raises(ValidationError):  # reply token does not authorise a top-level comment
+        server.linkedin_add_comment("urn:li:share:5", "thanks", p["confirm_token"])
+    with pytest.raises(ValidationError):  # nor a reply under another comment
+        other = PARENT.replace("77", "78")
+        server.linkedin_add_comment("urn:li:share:5", "thanks", p["confirm_token"], reply_to=other)
+    assert not top.called and not nested.called
+    server.linkedin_add_comment("urn:li:share:5", "thanks", p["confirm_token"], reply_to=PARENT)  # URN form
+    assert json.loads(nested.calls.last.request.read()) == {
+        "actor": AUTHOR,
+        "message": {"text": "thanks"},
+        "object": "urn:li:share:5",
+        "parentComment": PARENT,
+    }
+    assert not top.called
+    with pytest.raises(ValidationError, match="reply_to must be"):
+        server.linkedin_preview_comment("urn:li:share:5", "thanks", reply_to="urn:li:share:5")
 
 
 @respx.mock
